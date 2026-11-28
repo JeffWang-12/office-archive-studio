@@ -256,3 +256,113 @@ class TaskGroups(QWidget):
         values = values if isinstance(values, list) else []
         for value in values or [{}]:
             self.add(value=value if isinstance(value, dict) else dict(description=str(value)), restoring=True)
+
+
+class ActivityGroups(QWidget):
+    changed = Signal()
+
+    def __init__(self, fields, values):
+        super().__init__()
+        self.fields = fields
+        self.groups = []
+        self.rows = QVBoxLayout(self)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        toolbar = QHBoxLayout()
+        self.add_button = action('＋ 添加活动', self.add)
+        toolbar.addWidget(self.add_button)
+        toolbar.addStretch()
+        self.rows.addLayout(toolbar)
+        self.setFocusProxy(self.add_button)
+        for value in (values if isinstance(values, list) else []) or [{}]:
+            self.add(value=value if isinstance(value, dict) else {}, restoring=True)
+
+    def add(self, checked=False, *, value=None, restoring=False):
+        value = value or {}
+        frame = QFrame()
+        frame.setObjectName('taskCard')
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(16, 12, 16, 12)
+        header = QHBoxLayout()
+        title = action('', None)
+        title.setCheckable(True)
+        remove = action('删除此活动', lambda: self.remove(frame))
+        header.addWidget(title, 1)
+        header.addWidget(remove)
+        layout.addLayout(header)
+        content = QWidget()
+        form = QVBoxLayout(content)
+        form.setContentsMargins(0, 0, 0, 0)
+        editors = {}
+        for field in self.fields:
+            name, kind = field['name'], field['type']
+            saved = value.get(name, '')
+            form.addWidget(QLabel(field['label']))
+            if kind == 'points':
+                editor = PointsEditor(field['max_items'])
+                editor.set_value(saved)
+                editor.changed.connect(self.changed)
+            elif kind == 'multiline':
+                editor = FormTextEdit(field['rows'])
+                editor.setPlainText(str(saved))
+                editor.textChanged.connect(self.changed)
+            else:
+                editor = NumberEntry(saved) if kind == 'number' else QLineEdit(str(saved))
+                if 'max_chars' in field:
+                    editor.setMaxLength(field['max_chars'])
+                editor.textChanged.connect(self.changed)
+            editor.setAccessibleName(field['label'])
+            editors[name] = editor
+            form.addWidget(editor)
+        editors['name'].textChanged.connect(self.renumber)
+        layout.addWidget(content)
+        title.toggled.connect(content.setVisible)
+        content.hide()
+        if not restoring:
+            for _, toggle, *_ in self.groups:
+                toggle.setChecked(False)
+        title.setChecked(not self.groups or not restoring)
+        self.groups.append((frame, title, remove, editors, value.get('legacy_overview', False)))
+        self.rows.addWidget(frame)
+        self.renumber()
+        self.changed.emit()
+        if not restoring:
+            editors['name'].setFocus()
+
+    def remove(self, frame):
+        if len(self.groups) <= 1:
+            return
+        self.groups = [group for group in self.groups if group[0] is not frame]
+        self.rows.removeWidget(frame)
+        frame.hide()
+        frame.deleteLater()
+        self.renumber()
+        self.changed.emit()
+
+    def renumber(self):
+        for index, (_, title, remove, editors, _) in enumerate(self.groups, 1):
+            name = editors['name'].text().strip()
+            title.setText(f'活动 {index} · {name}' if name else f'活动 {index}')
+            title.setToolTip('点击展开或收起活动详情')
+            remove.setEnabled(len(self.groups) > 1)
+
+    def reveal(self, index, label):
+        if 1 <= index <= len(self.groups):
+            _, toggle, _, editors, _ = self.groups[index - 1]
+            toggle.setChecked(True)
+            return next((editor for editor in editors.values() if editor.accessibleName() == label), toggle)
+
+    def value(self):
+        values = []
+        for _, _, _, editors, legacy in self.groups:
+            activity = {}
+            for name, editor in editors.items():
+                if isinstance(editor, PointsEditor):
+                    activity[name] = editor.value()
+                elif isinstance(editor, FormTextEdit):
+                    activity[name] = editor.toPlainText()
+                else:
+                    activity[name] = editor.text()
+            if legacy:
+                activity['legacy_overview'] = True
+            values.append(activity)
+        return values

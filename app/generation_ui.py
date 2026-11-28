@@ -1,13 +1,15 @@
 """Complete native generator: selector, one scrolling form, fixed action footer."""
 from pathlib import Path
+import re
+from shiboken6 import isValid
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QWidget, QLabel, QVBoxLayout, QHBoxLayout, QGridLayout,
     QFormLayout, QLineEdit, QTextEdit, QScrollArea, QFrame, QFileDialog,
-    QMessageBox, QCheckBox, QMenu, QDialog, QLayout)
+    QMessageBox, QCheckBox, QMenu, QDialog, QLayout, QApplication)
 from .generation import GeneratorLibrary
-from .generator.generator_core import default_value, validate_values, AUTO_FONT
+from .generator.generator_core import default_value, draft_activities, validate_values, AUTO_FONT
 from .generator.template_guard import VERSION, version_is_outdated
-from .generator_fields import (action, TaskGroups, PointsEditor, FormTextEdit,
+from .generator_fields import (action, ActivityGroups, TaskGroups, PointsEditor, FormTextEdit,
                                FormComboBox, NumberEntry, DateEntry, visible_length)
 from .generator_media import GridField, PhotosField
 
@@ -15,9 +17,9 @@ DESCRIPTIONS = {
     '年度档案封皮': '单页年度档案封皮 · 填写学院、学年和文档类别',
     '月份档案封皮': '单页月份档案封皮 · 填写学院、年份、月份和文档类别',
     '年度工作计划': '按顺序填写总体思路、全面推进任务、重点及创新任务，目标和措施可逐条增减',
-    '月份工作计划': '填写目录和月度工作安排，每个任务分别填写内容、目标与具体措施',
-    '年度工作总结': '填写总结、特色活动、2–3 张照片、困难和建议，可选择照片位置与排版方式',
-    '月份工作总结': '填写目录、月度总结、活动信息、2–3 张照片和问题建议',
+    '月份工作计划': '填写部门工作安排。年份、月份和文档类别在月份档案封皮填写',
+    '年度工作总结': '按需添加特色活动，填写总结、照片、困难和建议',
+    '月份工作总结': '按需添加特色活动。年份、月份和文档类别在月份档案封皮填写',
     '文化导航申报表': '最多 7 项活动，无活动也可生成空表 · 纸质件需核对盖章和签字',
 }
 
@@ -72,6 +74,11 @@ class GeneratedDialog(QDialog):
         row = QHBoxLayout()
         row.addWidget(action('打开文档', lambda: host.open_path(result.output_path)))
         row.addWidget(action('打开输出文件夹', lambda: host.open_path(result.output_path.parent)))
+        def add_to_merge():
+            host.merge_page.add_paths([result.output_path])
+            host.navigate(5)
+            self.accept()
+        row.addWidget(action('加入合并列表', add_to_merge))
         row.addStretch()
         row.addWidget(action('完成', self.accept, True))
         layout.addLayout(row)
@@ -85,6 +92,7 @@ class GenerationPage(QWidget):
         self.fields = {}
         self.field_rows = {}
         self.current_name = None
+        self.photo_editor = None
         self.loading = False
         self.last_output = None
         self.success_dialog = None
@@ -130,6 +138,8 @@ class GenerationPage(QWidget):
         self.description.setWordWrap(True)
         self.description.setObjectName('muted')
         grid.addWidget(self.description, 1, 0, 1, 4)
+        self.cover_button = action('填写月份封皮', self.jump_to_monthly_cover)
+        grid.addWidget(self.cover_button, 1, 4)
         layout.addWidget(selector)
 
         form_card = QFrame()
@@ -137,6 +147,7 @@ class GenerationPage(QWidget):
         card_layout = QVBoxLayout(form_card)
         card_layout.setContentsMargins(4, 5, 4, 5)
         self.scroll = QScrollArea()
+        QApplication.instance().focusChanged.connect(self.track_text_editor)
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll.setAccessibleName('完整档案填写表单')
@@ -231,11 +242,45 @@ class GenerationPage(QWidget):
                 values[key] = widget.text()
         return values
 
+    def track_text_editor(self, _old, new):
+        if isinstance(new, FormTextEdit) and self.scroll.widget() and self.scroll.widget().isAncestorOf(new):
+            self.photo_editor = new
+
+    def insert_photo_marker(self, index):
+        if index > len(self.fields['photo_paths'][1].value()):
+            self.host.error(f'请先选择第 {index} 张照片')
+            return
+        editor = self.photo_editor
+        if editor is None or not isValid(editor) or not editor.isVisibleTo(self):
+            self.host.error('请先点击正文中需要放照片的位置，再点击插入按钮')
+            return
+        cursor = editor.textCursor()
+        cursor.clearSelection()
+        prefix = '\n' if cursor.positionInBlock() else ''
+        suffix = '' if cursor.atBlockEnd() else '\n'
+        cursor.insertText(f'{prefix}[[照片{index}]]{suffix}')
+        editor.setTextCursor(cursor)
+        self.fields['photo_position'][1].setCurrentText('按光标插入（逐张）')
+        self.fields['photo_page'][1].setCurrentText('紧接正文')
+        self.result.setText(f'第 {index} 张照片已标记在正文光标处')
+        editor.setFocus()
+
+    def jump_to_monthly_cover(self):
+        kind = '工作计划' if self.current_name == '月份工作计划' else '工作总结'
+        index = self.templates.findText('月份档案封皮')
+        if index < 0:
+            self.host.error('未找到月份档案封皮，请恢复标准模板后重试')
+            return
+        self.templates.setCurrentIndex(index)
+        self.fields['document_kind'][1].setCurrentText(kind)
+
     def select_template(self, name):
         self.save_draft()
         self.timer.stop()
         self.loading = True
         self.current_name = name or None
+        self.photo_editor = None
+        self.cover_button.setVisible(name in ('月份工作计划', '月份工作总结'))
         self.fields, self.field_rows = {}, {}
         old = self.scroll.takeWidget()
         if old:
@@ -269,11 +314,13 @@ class GenerationPage(QWidget):
             if kind == 'task_groups':
                 widget = TaskGroups(int(field.get('max_tasks', 12)))
                 widget.set_value(saved)
+            elif kind == 'activity_groups':
+                widget = ActivityGroups(field['fields'], draft_activities(saved_values) if isinstance(saved_values, dict) else [])
             elif kind == 'points':
                 widget = PointsEditor(int(field.get('max_items', 20)))
                 widget.set_value(saved)
             elif kind == 'photos':
-                widget = PhotosField()
+                widget = PhotosField(self.insert_photo_marker if spec.get('summary') else None)
                 widget.set_value(saved)
             elif kind in ('events', 'toc'):
                 widget = GridField(kind, int(field.get('max_rows', 7 if kind == 'events' else 6)))
@@ -490,6 +537,12 @@ class GenerationPage(QWidget):
             key = 'photo_paths'
         if key in self.fields:
             widget = self.fields[key][1]
+            if isinstance(widget, ActivityGroups):
+                match = re.search(r'活动 (\d+) · ([^”]+)', message)
+                if match:
+                    editor = widget.reveal(int(match[1]), match[2])
+                    if editor is not None:
+                        widget = editor
             self.scroll.ensureWidgetVisible(widget, 12, 25)
             widget.setFocus(Qt.FocusReason.OtherFocusReason)
 

@@ -9,7 +9,8 @@ import uuid
 
 from .engine import Package, DocumentError
 from .generator.generator_core import load_template_catalog, load_config, generate_document, AUTO_FONT, _safe_filename
-from .generator.template_guard import restore_standard_templates, version_is_outdated
+from .generator.template_guard import (HASHES, LEGACY_STANDARD_HASHES, LEGACY_MANIFEST_HASHES,
+                                       file_hash, restore_standard_templates, version_is_outdated)
 from .platform import resource_root
 
 
@@ -35,6 +36,10 @@ class GeneratorLibrary:
         bundled = resource_root() / 'assets/generator'
         if (bundled / 'templates').is_dir():
             self.import_resources(bundled)
+            try:
+                self._upgrade_standard_assets(bundled)
+            except OSError as exc:
+                self.draft_warning = '标准模板升级失败：' + str(exc)
         for path in (self.draft_path, self.draft_path.with_suffix('.bak')):
             if not path.is_file():
                 continue
@@ -94,6 +99,26 @@ class GeneratorLibrary:
                 else:
                     Package(path.read_bytes(), path.name)
                 shutil.copyfile(path, self.root / name)
+
+    def _upgrade_standard_assets(self, bundled):
+        for folder in ('templates', '默认模板'):
+            for name, expected in HASHES.items():
+                source = bundled / folder / name
+                target = self.root / folder / name
+                if (source.is_file() and target.is_file() and file_hash(target) in LEGACY_STANDARD_HASHES
+                        and file_hash(source) == expected):
+                    temporary = target.with_name(f'.{target.name}.{uuid.uuid4().hex}.tmp')
+                    try:
+                        shutil.copyfile(source, temporary)
+                        temporary.replace(target)
+                    finally:
+                        temporary.unlink(missing_ok=True)
+        source = bundled / 'templates.json'
+        target = self.root / 'templates.json'
+        if source.is_file() and target.is_file() and file_hash(target) in LEGACY_MANIFEST_HASHES:
+            manifest = json.loads(source.read_text(encoding='utf-8-sig'))
+            self._validate_manifest(manifest)
+            self._atomic_json(target, manifest)
 
     @staticmethod
     def _validate_manifest(raw):

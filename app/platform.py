@@ -8,6 +8,8 @@ import struct
 import subprocess
 import sys
 
+from . import __version__
+
 
 # Names and aliases are metadata, independent of privately supplied font files.
 FONT_REQUIREMENTS = [
@@ -98,7 +100,7 @@ def environment():
                 pass
     font_list = font_catalog(resource_root() / 'assets' / 'fonts', installed)
     return {'os': 'Windows' if os.name == 'nt' else sys.platform, 'office': office,
-            'fonts': font_list, 'local': True, 'version': '2.2.1', 'canConvert': bool(office)}
+            'fonts': font_list, 'local': True, 'version': __version__, 'canConvert': bool(office)}
 
 
 def office_convert(source, output, mode='docx', application=None):

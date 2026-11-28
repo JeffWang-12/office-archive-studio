@@ -50,7 +50,7 @@ def add_para(
     return paragraph
 
 def add_title(document, line1, line2=None):
-    add_para(
+    title = add_para(
         document,
         line1,
         font=TITLE_FONT,
@@ -73,6 +73,7 @@ def add_title(document, line1, line2=None):
             line=33,
             keep=True,
         )
+    return title
 
 def add_h1(document, text, *, page_break=False):
     return add_para(

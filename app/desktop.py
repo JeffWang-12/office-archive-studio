@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QLineEdit, QProgressBar, QScrollArea, QSizePolicy,
 )
 
+from . import __version__ as VERSION
 from .engine import RULES, LABELS, FONTS, make_sample, DocumentError
 from .storage import Store
 from .platform import environment, resource_root
@@ -31,8 +32,8 @@ from .theme import STYLE
 from .profiles import ProfileStore, standard_for
 from .profile_ui import StandardsDialog
 from .generation_ui import GenerationPage
+from .merge_ui import MergePage
 
-VERSION = '2.2.1'
 ROLE_CHOICES = {k: v for k, v in LABELS.items() if k not in ('blank', 'table', 'object')}
 
 
@@ -333,6 +334,8 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self.build_history())
         self.generation = GenerationPage(self)
         self.pages.addWidget(self.generation)
+        self.merge_page = MergePage(self)
+        self.pages.addWidget(self.merge_page)
         preferred_page = self.generation.library.preferences.get('lastPage', 4 if self.generation.catalog else 0)
         v.addWidget(self.pages, 1)
         h.addWidget(shell, 1)
@@ -342,7 +345,7 @@ class MainWindow(QMainWindow):
         self.progress.setMaximumHeight(6)
         self.progress.hide()
         self.statusBar().addPermanentWidget(self.progress)
-        self.statusBar().showMessage('本机处理 · 原始文件保留 · Python 原生桌面版')
+        self.statusBar().showMessage('就绪')
         self.refresh()
         self.refresh_environment()
         self._restoring_page = False
@@ -355,42 +358,31 @@ class MainWindow(QMainWindow):
     def build_sidebar(self):
         side = QFrame()
         side.setObjectName('sidebar')
-        side.setFixedWidth(208)
+        side.setFixedWidth(198)
         v = QVBoxLayout(side)
-        v.setContentsMargins(20, 32, 20, 24)
-        v.setSpacing(9)
-        v.addWidget(label('▰ 归档', 'brand'))
-        v.addWidget(label('ARCHIVE STUDIO', 'brandSub'))
+        v.setContentsMargins(15, 24, 15, 18)
+        v.setSpacing(6)
+        v.addWidget(label('归档', 'brand'))
         v.addSpacing(30)
-        v.addWidget(label('办公室工作空间', 'muted'))
-        v.addSpacing(8)
-        self.nav = []
-        for index, title in enumerate(['格式工作台', '档案规范', '兼容与字体', '处理记录', '档案生成']):
+        self.nav = [None] * 6
+        for index, title in ((4, '档案生成'), (5, '档案合并'), (0, '格式工作台'),
+                             (3, '处理记录'), (1, '档案规范'), (2, '兼容与字体')):
             b = button(title, lambda _, i=index: self.navigate(i), name='nav')
             b.setCheckable(True)
-            self.nav.append(b)
+            self.nav[index] = b
             v.addWidget(b)
         v.addStretch()
-        v.addWidget(label('专注内容\n让格式回归秩序', 'section', True))
-        v.addSpacing(13)
-        v.addWidget(label('为团委 · 学生会办公室而作', 'muted', True))
-        v.addSpacing(28)
-        v.addWidget(label('●  原生桌面 · 本机处理', 'muted'))
-        v.addWidget(label('Python / PySide6', 'brandSub'))
+        v.addWidget(label('2026–2027 · v' + VERSION, 'muted'))
         return side
 
     def build_toolbar(self):
         frame = QFrame()
         frame.setObjectName('toolbar')
         h = QHBoxLayout(frame)
-        h.setContentsMargins(27, 15, 27, 15)
-        self.crumb = label('工作空间  /  格式工作台', 'muted')
+        h.setContentsMargins(30, 12, 30, 12)
+        self.crumb = label('格式工作台', 'toolbarTitle')
         h.addWidget(self.crumb)
         h.addStretch()
-        h.addWidget(label('DESKTOP ' + VERSION, 'eyebrow'))
-        h.addSpacing(12)
-        h.addWidget(button('档案生成', lambda: self.navigate(4), name='link'))
-        h.addSpacing(12)
         h.addWidget(button('使用指南', self.guide, name='link'))
         return frame
 
@@ -592,7 +584,7 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(index)
         for i, b in enumerate(self.nav):
             b.setChecked(i == index)
-        self.crumb.setText('工作空间  /  ' + self.nav[index].text())
+        self.crumb.setText(self.nav[index].text())
         if not self._restoring_page and hasattr(self, 'generation'):
             self.generation.remember(lastPage=index)
 
@@ -1014,7 +1006,7 @@ class MainWindow(QMainWindow):
             self.run_task('正在清理本机记录', lambda: self.store.remove_many(keys), complete)
 
     def guide(self):
-        QMessageBox.information(self, '归档 · 原生 Python 桌面版', '1. 添加或拖入 DOCX / DOC / WPS 文件。\n\n2. 在“段落识别”中核对主标题、层级、正文与落款。\n\n3. 一键修正格式，导出规范 DOCX 与完整检查报告。\n\n4. 补齐规范字体后，可通过本机 Word / WPS 生成 PDF。\n\n文档始终在本机处理，不覆盖原始文件。\n关闭窗口即可退出程序，无后台网页服务。')
+        QMessageBox.information(self, '归档 · 使用指南', '1. 在“档案生成”中填写标准材料并生成 DOCX。\n\n2. 在“档案合并”中把封皮放在第一位，随后添加各部门材料，填写结语后一键合并。\n\n3. 在“格式工作台”中检查外来文档、核对段落和修正格式。\n\n合并后目录从第 1 页开始，各部门材料另起一页。所有文件在本机处理，原始文件会保留。')
 
     def closeEvent(self, event):
         if self.busy:

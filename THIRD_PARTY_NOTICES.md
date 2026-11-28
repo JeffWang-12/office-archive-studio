@@ -10,6 +10,7 @@
 - **lxml / libxml2 / libxslt** — lxml 为 BSD 许可，底层库许可见随附文本及 <https://lxml.de/>。
 - **PyInstaller** — GPL-2.0-or-later with bootloader exception。<https://pyinstaller.org/>。仅用于打包和程序启动引导。
 - **python-docx / docxtpl** — MIT / LGPL-2.1-or-later，分别用于 DOCX 生成与模板渲染。<https://github.com/python-openxml/python-docx>、<https://github.com/elapouya/python-docx-template>。
+- **docxcompose / Babel** — MIT / BSD-3-Clause，用于合并 DOCX 及处理文档属性。<https://github.com/4teamwork/docxcompose>、<https://github.com/python-babel/babel>。
 - **fontTools** — MIT，用于检查字体嵌入标志与字形子集。<https://github.com/fonttools/fonttools>。
 - **Pillow** — HPND / MIT-CMU，用于图片验证和方向处理，详见组件自带许可。<https://github.com/python-pillow/Pillow>。
 - **Jinja2 / MarkupSafe** — BSD-3-Clause，用于转义与隔离模板渲染。<https://github.com/pallets/jinja>、<https://github.com/pallets/markupsafe>。

@@ -65,7 +65,7 @@ class GridField(QWidget):
 class PhotosField(QWidget):
     changed = Signal()
 
-    def __init__(self):
+    def __init__(self, on_insert=None):
         super().__init__()
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 0, 0, 0)
@@ -89,6 +89,11 @@ class PhotosField(QWidget):
         for index in range(3):
             slots.addWidget(action(f'照片 {index + 1}…', lambda _, i=index: self.choose_slot(i)))
         v.addLayout(slots)
+        if on_insert:
+            insert = QHBoxLayout()
+            for index in range(1, 4):
+                insert.addWidget(action(f'在光标处插入照片 {index}', lambda _, i=index: on_insert(i)))
+            v.addLayout(insert)
         self.hint = QLabel('2–3 张不同照片 · 短边至少 300 像素 · 每张不超过 25 MB')
         self.hint.setWordWrap(True)
         self.hint.setObjectName('muted')

@@ -26,6 +26,9 @@ from .template_guard import check_template
 
 
 AUTO_FONT = "严格按团内格式规范"
+SUMMARY_TEMPLATES = {"年度工作总结.docx", "月份工作总结.docx"}
+MONTHLY_BODY_TEMPLATES = {"月份工作计划.docx", "月份工作总结.docx"}
+ACTIVITY_FIELD = re.compile(r"activity(\d+)_(\w+)\Z")
 
 
 class UserInputError(ValueError):
@@ -110,6 +113,26 @@ def _infer_field(name: str) -> dict:
 
 def _merge_template_fields(spec: dict, template_path: Path) -> dict:
     result = deepcopy(spec)
+    monthly_body = template_path.name in MONTHLY_BODY_TEMPLATES and (result.get("summary") or result.get("guided_plan"))
+    if monthly_body:
+        result["fields"] = [field for field in result["fields"] if field["name"] not in {"year", "month"}]
+    summary = result.get("summary") and template_path.name in SUMMARY_TEMPLATES
+    if summary:
+        fields = result["fields"]
+        details = [dict(field, name=field["name"].removeprefix("activity1_"),
+                        label=field["label"].replace("活动1", "活动", 1))
+                   for field in fields if field["name"].startswith("activity1_")]
+        if details:
+            start = next(index for index, field in enumerate(fields) if field["name"].startswith("activity1_"))
+            fields = [field for field in fields if not ACTIVITY_FIELD.fullmatch(field["name"])]
+            fields.insert(start, {"name": "activities", "label": "二、创新性或特色工作",
+                                  "type": "activity_groups", "required": True, "fields": details})
+            result["fields"] = fields
+        for field in fields:
+            if field["name"] == "photo_position" and "按光标插入（逐张）" not in field["choices"]:
+                field["choices"].append("按光标插入（逐张）")
+            if field["name"] == "photo_page":
+                field["default"] = "紧接正文"
     known = {field["name"] for field in result.get("fields", [])}
     ignored = {
         "date_cn",
@@ -122,8 +145,12 @@ def _merge_template_fields(spec: dict, template_path: Path) -> dict:
         *{f"event{i}_{key}" for i in range(1, 8) for key in ("name", "time", "location", "organizer", "guest")},
         *{f"activity2_{key}" for key in ("purpose", "time", "location", "publicity", "preparation", "scope", "participants", "process", "impact")},
     }
-    missing = sorted(_extract_placeholders(template_path) - known - ignored)
-    result.setdefault("fields", []).extend(_infer_field(name) for name in missing)
+    missing = _extract_placeholders(template_path) - known - ignored if template_path.exists() else set()
+    if summary:
+        missing = {name for name in missing if not ACTIVITY_FIELD.fullmatch(name)}
+    if monthly_body:
+        missing -= {"year", "month"}
+    result.setdefault("fields", []).extend(_infer_field(name) for name in sorted(missing))
     return result
 
 
@@ -134,7 +161,7 @@ def load_template_catalog(root: Path) -> dict[str, dict]:
         data = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
         for display_name, raw in data.items():
             template_path = root / "templates" / raw["file"]
-            spec = _merge_template_fields(raw, template_path) if template_path.exists() else deepcopy(raw)
+            spec = _merge_template_fields(raw, template_path)
             spec["path"] = template_path
             catalog[display_name] = spec
     known_paths = {spec["path"].resolve() for spec in catalog.values() if spec["path"].exists()}
@@ -205,11 +232,64 @@ def _validate_number(value: str, field: dict) -> str:
     return str(number)
 
 
+def _has_activity_text(value):
+    return any(str(item).strip() for item in value) if isinstance(value, list) else bool(str(value or "").strip())
+
+
+def draft_activities(values):
+    if "activities" in values:
+        return values["activities"]
+    groups = {}
+    for name, value in values.items():
+        match = ACTIVITY_FIELD.fullmatch(name)
+        if match:
+            number, field = match.groups()
+            groups.setdefault(int(number), {})[field] = value
+    result = []
+    for number, activity in sorted(groups.items()):
+        if not any(_has_activity_text(value) for value in activity.values()):
+            continue
+        if number == 2 and not any(_has_activity_text(value) for key, value in activity.items() if key not in {"name", "summary"}):
+            activity["legacy_overview"] = True
+        result.append(activity)
+    return result
+
+
+def _validate_activities(field, raw_values):
+    groups = draft_activities(raw_values)
+    label = field["label"]
+    if not isinstance(groups, list):
+        raise UserInputError(f"“{label}”的活动格式不正确。")
+    activities = []
+    for index, activity in enumerate(groups, 1):
+        if not isinstance(activity, dict):
+            raise UserInputError(f"“{label}”中活动 {index} 的格式不正确。")
+        if not any(_has_activity_text(value) for key, value in activity.items() if key != "legacy_overview"):
+            continue
+        details = [dict(detail, label=f"活动 {index} · {detail['label']}") for detail in field["fields"]]
+        if activity.get("legacy_overview") and not any(_has_activity_text(activity.get(detail["name"])) for detail in details
+                                                      if detail["name"] not in {"name", "summary"}):
+            for detail in details:
+                detail["required"] = detail["name"] == "name"
+                if detail["name"] == "summary":
+                    detail["max_chars"] = 5000
+        try:
+            activities.append(validate_values({"fields": details}, activity))
+        except UserInputError as exc:
+            raise UserInputError(f"“{label}” · {exc}") from exc
+    if field.get("required") and not activities:
+        raise UserInputError(f"“{label}”请至少填写一项活动。")
+    return activities
+
+
 def validate_values(spec: dict, raw_values: dict) -> dict:
     values = {}
     for field in spec.get("fields", []):
         name = field["name"]
         field_type = field.get("type", "text")
+        if field_type == "activity_groups":
+            values[name] = _validate_activities(field, raw_values)
+            continue
         value = raw_values.get(name, [] if field_type in {"photos", "points", "task_groups"} else "")
         if field_type == "photos":
             paths = [str(item).strip() for item in value if str(item).strip()]

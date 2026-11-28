@@ -41,7 +41,7 @@ def collect_licenses(folder):
     for source in (ROOT / 'assets/licenses').glob('*'):
         if source.is_file():
             shutil.copyfile(source, folder / source.name)
-    for package in ('PySide6-Essentials', 'shiboken6', 'lxml', 'python-docx', 'docxtpl', 'fonttools', 'Pillow', 'Jinja2', 'MarkupSafe'):
+    for package in ('PySide6-Essentials', 'shiboken6', 'lxml', 'python-docx', 'docxtpl', 'docxcompose', 'babel', 'fonttools', 'Pillow', 'Jinja2', 'MarkupSafe'):
         dist = importlib.metadata.distribution(package)
         for file in dist.files or []:
             path = Path(str(file))
